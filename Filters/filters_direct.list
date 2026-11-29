@@ -36,3 +36,4 @@ DOMAIN, kenichi-mac.asuscomm.com
 DOMAIN, kenichi-tyo1.duckdns.org
 DOMAIN, kenichi-tyo2.duckdns.org
 AND, ((DOMAIN, radiquo-stream.duckdns.org), (DEST-PORT, 22))
+AND, ((DOMAIN, mellote.duckdns.org), (DEST-PORT, 22))
