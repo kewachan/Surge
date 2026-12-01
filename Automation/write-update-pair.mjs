@@ -97,7 +97,9 @@ export async function recoverUpdatePair(targetPath, statePath, io = {rename}) {
     }
     let targetHash = digest(await readFile(target));
     const stateHash = digest(await readFile(state));
-    if (targetHash === journal.newTarget && stateHash === journal.oldState) {
+    if (!(targetHash === journal.newTarget && stateHash === journal.newState) &&
+        !(targetHash === journal.oldTarget && stateHash === journal.oldState) &&
+        targetHash === journal.newTarget && stateHash === journal.oldState) {
       if (digest(await readFile(backup)) !== journal.oldTarget) throw new Error("Recovery backup does not match journal");
       await io.rename(backup, target); targetHash = digest(await readFile(target));
     }
@@ -109,7 +111,7 @@ export async function recoverUpdatePair(targetPath, statePath, io = {rename}) {
     }
     await unlink(journalPath);
     await unlink(lockPath); ownedLock = false;
-    return targetHash === journal.newTarget ? "completed" : "rolled-back";
+    return targetHash === journal.newTarget && stateHash === journal.newState ? "completed" : "rolled-back";
   } finally {
     if (ownedLock) await unlink(lockPath).catch(() => {});
     await guard.close();

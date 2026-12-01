@@ -418,6 +418,41 @@ test("foreign, reused and incomplete recovery guard owners remain fail-closed", 
   } finally { await rm(dir, {recursive: true, force: true}); }
 });
 
+test("recovery classifies identical old and new digests before requiring a backup", async () => {
+  const cases = [
+    ["oldT", "newT", "oldS", "newS", "newT", "newS", "completed"],
+    ["oldT", "newT", "sameS", "sameS", "newT", "sameS", "completed"],
+    ["sameT", "sameT", "oldS", "newS", "sameT", "newS", "completed"],
+    ["sameT", "sameT", "sameS", "sameS", "sameT", "sameS", "completed"],
+    ["sameT", "sameT", "oldS", "newS", "sameT", "oldS", "rolled-back"],
+    ["oldT", "newT", "oldS", "newS", "newT", "oldS", "error"],
+    ["oldT", "newT", "oldS", "newS", "oldT", "newS", "error"],
+    ["oldT", "newT", "oldS", "newS", "external", "newS", "error"],
+  ];
+  const digest = value => createHash("sha256").update(value).digest("hex");
+  for (const [oldT, newT, oldS, newS, actualT, actualS, expected] of cases) {
+    const dir = await mkdtemp(path.join(tmpdir(), "surge-identical-recovery-"));
+    const target = path.join(dir, "module"), state = path.join(dir, "state"), journal = `${target}.update.journal`;
+    try {
+      await writeFile(target, actualT); await writeFile(state, actualS);
+      await writeFile(journal, JSON.stringify({version: 1, target, state,
+        suffix: "123-00000000-0000-4000-8000-000000000000",
+        oldTarget: digest(oldT), newTarget: digest(newT), oldState: digest(oldS), newState: digest(newS)}));
+      if (expected === "error") {
+        const isPartial = actualT === newT && actualS === oldS;
+        await assert.rejects(recoverUpdatePair(target, state), error =>
+          isPartial ? error.code === "ENOENT" : /differ from journal/.test(error.message));
+        assert((await readdir(dir)).includes("module.update.journal"));
+      } else {
+        assert.equal(await recoverUpdatePair(target, state), expected);
+        assert.deepEqual((await readdir(dir)).sort(), ["module", "state"]);
+      }
+      assert.equal(await readFile(target, "utf8"), actualT);
+      assert.equal(await readFile(state, "utf8"), actualS);
+    } finally { await rm(dir, {recursive: true, force: true}); }
+  }
+});
+
 test("missing journals preserve a dead owner's lock and both versions", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "surge-missing-journal-"));
   const target = path.join(dir, "module"), state = path.join(dir, "state"), lock = `${target}.update.lock`;
