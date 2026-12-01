@@ -159,7 +159,8 @@ test("upstream googlevideo wildcard is recorded but never added to Advertising M
 });
 
 test("Googlevideo host variants are denied without bypassing review for unrelated hosts", async () => {
-  const denied = ["*.googlevideo.com", "rr*.googlevideo.com", "r1.googlevideo.com", "nested.r1.googlevideo.com:443", "*.GOOGLEVIDEO.COM:443", "rr*.googlevideo.com:8443"];
+  const denied = ["*.googlevideo.com", "rr*.googlevideo.com", "r1.googlevideo.com", "nested.r1.googlevideo.com:443", "*.GOOGLEVIDEO.COM:443", "rr*.googlevideo.com:8443", "r1.googlevideo.com.", "*.googlevideo.com.", "r1.googlevideo.com.:443", "RR*.GOOGLEVIDEO.COM.:0"];
+  for (const host of denied) assert.deepEqual(parseMitmHosts("[MITM]\nhostname = " + host), [host]);
   for (const host of denied) assert.throws(() => assertNoDeniedMitmHosts([host]), /denied MITM/);
   for (const host of ["googlevideo.com.evil.example", "notgooglevideo.com", "googlevideo.com", "*.example.com"]) assert.doesNotThrow(() => assertNoDeniedMitmHosts([host]));
   const dir = await mkdtemp(path.join(tmpdir(), "surge-googlevideo-review-"));

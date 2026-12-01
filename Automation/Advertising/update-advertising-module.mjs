@@ -36,7 +36,7 @@ const DENIED_MITM_HOSTS = new Set([
 ]);
 function isDeniedMitmHost(host) {
   const normalized = host.toLowerCase();
-  return DENIED_MITM_HOSTS.has(normalized) || /\.googlevideo\.com(?::\d{1,5})?$/.test(normalized);
+  return DENIED_MITM_HOSTS.has(normalized) || /\.googlevideo\.com\.?(?::\d{1,5})?$/.test(normalized);
 }
 const DENIED_MITM_POLICY = {has: isDeniedMitmHost};
 const BROAD_AD_PATH_RULE = '"(?i)\\b\\/ad\\/" - reject';
