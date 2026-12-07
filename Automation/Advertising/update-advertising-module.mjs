@@ -36,7 +36,15 @@ const DENIED_MITM_HOSTS = new Set([
 ]);
 function isDeniedMitmHost(host) {
   const normalized = host.toLowerCase();
-  return DENIED_MITM_HOSTS.has(normalized) || /\.googlevideo\.com\.?(?::\d{1,5})?$/.test(normalized);
+  if (DENIED_MITM_HOSTS.has(normalized) || /\.googlevideo\.com\.?(?::\d{1,5})?$/.test(normalized)) return true;
+  const match = /^([^:]+?)(?::(\d{1,5}))?$/.exec(normalized);
+  if (!match) return false;
+  const hostname = match[1].replace(/\.$/, ""), port = Number(match[2] ?? 443);
+  return [...DENIED_MITM_HOSTS].some(entry => {
+    const [deniedHost, deniedPort = "443"] = entry.split(":");
+    const restrictedPort = Number(deniedPort);
+    return hostname === deniedHost && (port === 0 || restrictedPort === 0 || port === restrictedPort);
+  });
 }
 const DENIED_MITM_POLICY = {has: isDeniedMitmHost};
 const BROAD_AD_PATH_RULE = '"(?i)\\b\\/ad\\/" - reject';

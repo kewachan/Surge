@@ -186,13 +186,49 @@ test("Googlevideo host variants are denied without bypassing review for unrelate
   } finally { globalThis.fetch = previousFetch; await rm(dir, {recursive: true, force: true}); }
 });
 
-test("existing Googlevideo variants stop before upstream fetch or file changes", async () => {
+test("denied MITM hostname variants preserve individual port scopes and review", async () => {
+  const denied = ["gql.reddit.com.", "GQL.REDDIT.COM:443", "gql.reddit.com.:443", "gql.reddit.com:0",
+    "m.airchina.com.cn.", "m.airchina.com.cn:443", "m.airchina.com.cn.:0",
+    "lzmh.lz-qs.com.:6025", "lzmh.lz-qs.com:0", "yuudnn.lz-qs.com.:9220", "yuudnn.lz-qs.com:0"];
+  const allowed = ["gql.reddit.com:8443", "m.airchina.com.cn.:8443", "gql.reddit.com.evil.example", "other.reddit.com:443",
+    "lzmh.lz-qs.com", "lzmh.lz-qs.com:443", "lzmh.lz-qs.com:6026", "yuudnn.lz-qs.com:8443"];
+  for (const host of denied) {
+    assert.deepEqual(parseMitmHosts("[MITM]\nhostname = " + host), [host]);
+    assert.throws(() => assertNoDeniedMitmHosts([host]), /denied MITM/);
+  }
+  for (const host of allowed) assert.doesNotThrow(() => assertNoDeniedMitmHosts([host]));
+
+  const dir = await mkdtemp(path.join(tmpdir(), "surge-mitm-port-review-"));
+  const target = path.join(dir, "module.sgmodule"), state = path.join(dir, "state.json");
+  const rule = "^https://old.example/ - reject", safe = "lzmh.lz-qs.com:443";
+  const initial = renderTargetModule({preamble: `#!name=Fixture\n#!date=2026-01-01\n# Source: ${SOURCE}`, mitmHosts: ["old.example"], urlRewrite: [rule]});
+  const snapshot = `${JSON.stringify(buildSnapshot([{role: "source", url: SOURCE, mitmHosts: ["old.example"], urlRewrite: [rule]}]), null, 2)}\n`;
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    const response = new Response(renderTargetModule({preamble: "#!name=Source", mitmHosts: ["old.example", ...denied, safe], urlRewrite: [rule]}));
+    Object.defineProperty(response, "url", {value: SOURCE}); return response;
+  };
+  try {
+    await writeFile(target, initial); await writeFile(state, snapshot);
+    let message = ""; const args = ["--file", target, "--state-file", state, "--allow-large-change"];
+    await assert.rejects(run(args), error => {message = error.message; return /require review/.test(message);});
+    assert.match(message, /lzmh\.lz-qs\.com:443/); for (const host of denied) assert(!message.includes(host));
+    assert.equal(await readFile(target, "utf8"), initial); assert.equal(await readFile(state, "utf8"), snapshot);
+    const fingerprint = /SHA-256: ([a-f0-9]{64})/.exec(message)[1];
+    await run([...args, "--approved-mitm-sha256", fingerprint]);
+    const hosts = parseTargetModule(await readFile(target, "utf8")).mitmHosts;
+    assert(hosts.includes(safe)); for (const host of denied) assert(!hosts.includes(host));
+    const saved = JSON.parse(await readFile(state, "utf8")); for (const host of denied) assert(saved.mitmHosts.includes(host));
+  } finally { globalThis.fetch = previousFetch; await rm(dir, {recursive: true, force: true}); }
+});
+
+test("existing denied hostname variants stop before upstream fetch or file changes", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "surge-existing-googlevideo-"));
   const target = path.join(dir, "module.sgmodule"), state = path.join(dir, "state.json");
   const previousFetch = globalThis.fetch; let fetched = false;
   globalThis.fetch = async () => { fetched = true; throw new Error("unexpected fetch"); };
   try {
-    for (const host of ["rr*.googlevideo.com", "r1.googlevideo.com:443", "*.GOOGLEVIDEO.COM:443"]) {
+    for (const host of ["rr*.googlevideo.com", "r1.googlevideo.com:443", "*.GOOGLEVIDEO.COM:443", "gql.reddit.com.:443", "lzmh.lz-qs.com:0"]) {
       const initial = renderTargetModule({preamble: `#!name=Fixture\n# Source: ${SOURCE}`, mitmHosts: [host], urlRewrite: ["^https://old.example/ - reject"]});
       await writeFile(target, initial); await writeFile(state, "unchanged state\n");
       await assert.rejects(run(["--file", target, "--state-file", state, "--allow-large-change"]), /denied MITM hosts/);
