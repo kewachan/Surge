@@ -15,9 +15,8 @@
     if (!parts.some(part => part.key === "q" && part.value !== "") ||
         parts.some(part => part.key === "udm" || part.key === "tbm")) return $done({});
     const hasClient = parts.some(part => part.key === "client");
-    const query = hasClient
-      ? [...parts.filter(part => !["client", "gl", "safe"].includes(part.key)).map(part => part.raw), "gl=hk", "safe=off", "udm=14"].join("&")
-      : "udm=14&" + match[2];
+    if (!hasClient) return $done({});
+    const query = [...parts.filter(part => !["client", "gl", "safe"].includes(part.key)).map(part => part.raw), "gl=hk", "safe=off"].join("&");
     const target = match[1] + query + (match[3] || "");
     if (target === url) return $done({});
     $done({response: {status: 302, headers: {Location: target, "Cache-Control": "no-store"}, body: ""}});

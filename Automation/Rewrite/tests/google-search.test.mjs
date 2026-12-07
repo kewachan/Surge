@@ -38,12 +38,12 @@ const orderedCases = orders.map(fields => {
   return {
     input: searchUrl + query.join('&') + fragment,
     expected: searchUrl + query.filter(field => field !== 'client=safari').join('&')
-      + '&gl=hk&safe=off&udm=14' + fragment
+      + '&gl=hk&safe=off' + fragment
   };
 });
 const reportedCases = [
-  { input: searchUrl + 'hl=en&client=safari&q=abc', expected: searchUrl + 'hl=en&q=abc&gl=hk&safe=off&udm=14' },
-  { input: searchUrl + 'hl=en&q=abc&client=safari', expected: searchUrl + 'hl=en&q=abc&gl=hk&safe=off&udm=14' }
+  { input: searchUrl + 'hl=en&client=safari&q=abc', expected: searchUrl + 'hl=en&q=abc&gl=hk&safe=off' },
+  { input: searchUrl + 'hl=en&q=abc&client=safari', expected: searchUrl + 'hl=en&q=abc&gl=hk&safe=off' }
 ];
 const explicitCases = orders.flatMap(fields => ['udm=0', 'udm=2', 'udm=14', 'udm=50', 'tbm=isch', 'tbm=nws', 'tbm=vid']
   .flatMap(mode => Array.from({ length: fields.length + 1 }, (_, index) => {
@@ -63,7 +63,7 @@ const conflictingQueries = ['client=safari&q=raw%2Btext&gl=tw&safe=active',
   'gl=tw&safe=active&q=raw%2Btext&client=safari',
   'client=safari&client=other&%67l=tw&gl=us&safe=active&q=raw%2Btext&safe=on'];
 const conflictCases = conflictingQueries.map(query => ({input: searchUrl + query + '#results%20here',
-  expected: searchUrl + 'q=raw%2Btext&gl=hk&safe=off&udm=14#results%20here'}));
+  expected: searchUrl + 'q=raw%2Btext&gl=hk&safe=off#results%20here'}));
 const encodedModeCases = ['%75dm=2', '%74bm=nws', 'udm', 'tbm', 'udm=', '%ZZ=broken']
   .map(tail => searchUrl + 'client=safari&q=test&' + tail).map(input => ({input, expected: input}));
 
@@ -73,7 +73,7 @@ test('Safari client-first searches use Hong Kong and retain query data', () => {
     const output = redirect(input), parsed = new URL(output), before = new URL(input);
     assert.equal(parsed.searchParams.get('gl'), 'hk');
     assert.equal(parsed.searchParams.get('safe'), 'off');
-    assert.equal(parsed.searchParams.get('udm'), '14');
+    assert.equal(parsed.searchParams.has('udm'), false);
     assert.equal(parsed.searchParams.has('client'), false);
     for (const [key, value] of before.searchParams) if (key !== 'client') assert.equal(parsed.searchParams.get(key), value);
     assert.equal(parsed.hash, '#results');
@@ -83,7 +83,7 @@ test('Safari client-first searches use Hong Kong and retain query data', () => {
 
 test('existing query-first searches retain the same redirect', () => {
   const input = 'https://www.google.com/search?q=Mac%20Safari&client=safari&start=10&ei=keep#results';
-  assert.equal(redirect(input), 'https://www.google.com/search?q=Mac%20Safari&start=10&ei=keep&gl=hk&safe=off&udm=14#results');
+  assert.equal(redirect(input), 'https://www.google.com/search?q=Mac%20Safari&start=10&ei=keep&gl=hk&safe=off#results');
 });
 
 test('explicit image, AI and other search modes are retained without redirects', () => {
@@ -98,8 +98,19 @@ test('explicit image, AI and other search modes are retained without redirects',
 test('the existing client-free fallback stays idempotent and preserves parameters', () => {
   const input = 'https://www.google.com/search?ei=keep&q=test&start=10#results';
   const output = redirect(input);
-  assert.equal(output, 'https://www.google.com/search?udm=14&ei=keep&q=test&start=10#results');
+  assert.equal(output, input);
   assert.equal(redirect(output), output);
+});
+
+test('standard searches do not force Web mode and ARC continuation is left unchanged', () => {
+  const initial = searchUrl + 'client=safari&q=hello&hl=en';
+  const output = redirect(initial);
+  assert.equal(output, searchUrl + 'q=hello&hl=en&gl=hk&safe=off');
+  assert.equal(redirect(output), output);
+  const continuation = searchUrl + 'q=hello&gl=hk&safe=off&asearch=arc&start=10&async=arc_id%3Aexample';
+  assert.equal(redirect(continuation), continuation);
+  const explicit = initial + '&udm=14';
+  assert.equal(redirect(explicit), explicit);
 });
 
 test('non-search pages, missing queries and unrelated domains are untouched', () => {
@@ -131,7 +142,7 @@ test('explicit search modes are untouched in all 840 parameter arrangements', ()
 test('middle-client handling retains the search scope and requires a nonempty query', () => {
   for (const { input, expected } of boundaryCases) assert.equal(redirect(input), expected);
   const input = searchUrl + 'hl=en&q=literal%26client%3Dsafari%26udm%3D50&notclient=safari#client=safari';
-  assert.equal(redirect(input), searchUrl + 'udm=14&' + input.slice(searchUrl.length));
+  assert.equal(redirect(input), input);
 });
 
 test('native macOS ICU scope and JavaScriptCore produce the expected redirects without a second redirect', {
@@ -159,7 +170,7 @@ test('Safari defaults replace conflicting and duplicate gl/safe values while pre
     const parsed = new URL(output);
     assert.deepEqual(parsed.searchParams.getAll('gl'), ['hk']);
     assert.deepEqual(parsed.searchParams.getAll('safe'), ['off']);
-    assert.deepEqual(parsed.searchParams.getAll('udm'), ['14']);
+    assert.deepEqual(parsed.searchParams.getAll('udm'), []);
     assert(!parsed.searchParams.has('client'));
     assert(output.includes('q=raw%2Btext'));
     assert(output.endsWith('#results%20here'));
