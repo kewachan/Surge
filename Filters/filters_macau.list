@@ -46,9 +46,13 @@ DOMAIN-SUFFIX, easebar.com
 #Manhuashe
 DOMAIN-SUFFIX, manhuashe.com
 
-#xiaoyakankan
-DOMAIN-KEYWORD,kkzycdn
-DOMAIN-KEYWORD,bfikuncdn
+#XiaoMi
+DOMAIN-SUFFIX, xiaomi.net
+DOMAIN-SUFFIX, mi.com
+DOMAIN, miot-spec.org
+DOMAIN-SUFFIX, youpin.mi-img.com
+DOMAIN-SUFFIX, xiaomiyoupin.com
+DOMAIN-KEYWORD, mijia
 
 ############ Macau ############
 
