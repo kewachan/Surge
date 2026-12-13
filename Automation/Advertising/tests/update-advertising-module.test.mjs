@@ -158,6 +158,33 @@ test("upstream googlevideo wildcard is recorded but never added to Advertising M
   } finally { globalThis.fetch = previousFetch; await rm(dir, {recursive: true, force: true}); }
 });
 
+test("denied broad social hosts do not block rewrite updates or bypass review", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "surge-social-denied-"));
+  const target = path.join(dir, "module.sgmodule"), state = path.join(dir, "state.json");
+  const denied = ["*.weibo.cn", "*.weibo.com", "weibo.com", "x.com"];
+  const oldRule = "^https://old.example/ - reject", newRule = "^https://api\\.weibo\\.cn/2/logservice/service\\? - reject";
+  const initial = renderTargetModule({preamble: `#!name=Fixture\n#!date=2026-01-01\n# Source: ${SOURCE}`, mitmHosts: ["api.weibo.cn", "*.uve.weibo.com"], urlRewrite: [oldRule]});
+  const snapshot = buildSnapshot([{role: "source", url: SOURCE, mitmHosts: ["api.weibo.cn", "*.uve.weibo.com"], urlRewrite: [oldRule]}]);
+  let hosts = ["api.weibo.cn", "*.uve.weibo.com", ...denied];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    const response = new Response(renderTargetModule({preamble: "#!name=Source", mitmHosts: hosts, urlRewrite: [oldRule, newRule]}));
+    Object.defineProperty(response, "url", {value: SOURCE}); return response;
+  };
+  try {
+    await writeFile(target, initial); await writeFile(state, `${JSON.stringify(snapshot, null, 2)}\n`);
+    for (const host of denied) for (const variant of [host, `${host.toUpperCase()}.:443`, `${host}:0`]) assert.throws(() => assertNoDeniedMitmHosts([variant]), /denied MITM/);
+    await run(["--file", target, "--state-file", state, "--allow-large-change"]);
+    const result = parseTargetModule(await readFile(target, "utf8"));
+    assert(result.urlRewrite.includes(newRule));
+    assert.deepEqual(result.mitmHosts, ["api.weibo.cn", "*.uve.weibo.com"]);
+    const updatedState = JSON.parse(await readFile(state, "utf8"));
+    for (const host of denied) assert(updatedState.mitmHosts.includes(host));
+    hosts = [...hosts, "new.example"];
+    await assert.rejects(run(["--file", target, "--state-file", state, "--allow-large-change"]), /New MITM hosts require review/);
+  } finally { globalThis.fetch = previousFetch; await rm(dir, {recursive: true, force: true}); }
+});
+
 test("Googlevideo host variants are denied without bypassing review for unrelated hosts", async () => {
   const denied = ["*.googlevideo.com", "rr*.googlevideo.com", "r1.googlevideo.com", "nested.r1.googlevideo.com:443", "*.GOOGLEVIDEO.COM:443", "rr*.googlevideo.com:8443", "r1.googlevideo.com.", "*.googlevideo.com.", "r1.googlevideo.com.:443", "RR*.GOOGLEVIDEO.COM.:0"];
   for (const host of denied) assert.deepEqual(parseMitmHosts("[MITM]\nhostname = " + host), [host]);
