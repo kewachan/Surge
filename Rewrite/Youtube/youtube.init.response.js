@@ -676,6 +676,15 @@
     catch (_) { return {}; }
   }
 
+  // Only one bounded status for a Music startup; no request data or credentials.
+  function recordInitProbe(stage) {
+    try {
+      if (String($request.method || "").toUpperCase() !== "POST" ||
+          !/^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback\?/.test($request.url || "")) return;
+      $persistentStore.write(JSON.stringify({at: Date.now(), build: "20261217-1", stage}), "YouTubeMusic.InitProbe.v1");
+    } catch (_) {}
+  }
+
   function recordMusicOutcome(result, candidates, workerStatus, workerResult) {
     try {
       const name = "YouTubeMusic.Diagnostics.v1", now = Date.now();
@@ -761,15 +770,17 @@
   }
 
   try {
+    recordInitProbe("entered");
     if (!String(header($request.headers, "user-agent")).toLowerCase().includes("youtubemusic") ||
-        !/^https?:\/\/[\w-]+\.googlevideo\.com\/(?:initplayback|videoplayback)\?/.test($request.url || "")) return finish({});
+        !/^https?:\/\/[\w-]+\.googlevideo\.com\/(?:initplayback|videoplayback)\?/.test($request.url || "")) { recordInitProbe("request-guard"); return finish({}); }
     const input = toBytes($response.body), options = argumentsMap();
     if (Number($response.status ?? $response.statusCode) !== 200 || !input?.length || input.length > MAX_BYTES ||
-        !String(header($response.headers, "content-type")).toLowerCase().includes("application/vnd.yt-ump")) return finish({});
+        !String(header($response.headers, "content-type")).toLowerCase().includes("application/vnd.yt-ump")) { recordInitProbe("response-guard"); return finish({}); }
     const platform = String(header($request.headers, "user-agent")).toLowerCase().includes("music") ? "youtubeMusic" : "youtube";
     const parts = parseUmp(input), candidates = candidateKeys(platform), key = authenticatedKey(parts, candidates);
-    if (key === undefined) return finish({});
+    if (key === undefined) { recordInitProbe("no-metadata"); return finish({}); }
     if (!key) {
+      recordInitProbe("missing-key");
       recordMusicOutcome("missing-key", candidates.length);
       const state = readState(platform);
       state.refreshNeeded = true;
@@ -777,6 +788,7 @@
       console.log("YouTube initplayback: playback key refresh requested");
       return finish({});
     }
+    recordInitProbe("authenticated");
     const state = readState(platform);
     if (state.refreshNeeded) {
       state.refreshNeeded = false;
@@ -836,6 +848,7 @@
       finish({});
     });
   } catch (_) {
+    recordInitProbe("exception");
     recordMusicOutcome("unsupported-response");
     console.log("YouTube initplayback: unsupported response; original response kept");
     finish({});

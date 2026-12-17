@@ -278,6 +278,37 @@ test("Music diagnostics retain failures after later successful songs and disclos
   assert.equal(report.done.length, 1); assert.equal(report.requests.length, 0); assert.equal(report.apiCalls.length, 0);
   assert.equal(JSON.parse(report.logs[0]).failures.length, 2);
 });
+test("Music startup probes diagnose early exits without recording credentials or touching audio", async () => {
+  const input = fixture().input;
+  const url = "https://r1.googlevideo.com/initplayback?c=IOS_MUSIC&ack=1";
+  const headers = {"User-Agent": "com.google.ios.youtubemusic/9.50", Authorization: "private-account-header"};
+  const response = {status: 200, headers: {"Content-Type": "application/vnd.yt-ump"}, body: new Uint8Array(input)};
+  const cases = [
+    {stage: "request-guard", request: {url, method: "POST", headers: {}}},
+    {stage: "response-guard", response: {...response, headers: {}}},
+    {stage: "no-metadata", response: {...response, body: new Uint8Array(ump(21, Buffer.from("audio")))}},
+    {stage: "missing-key"},
+  ];
+  for (const item of cases) {
+    const store = new Map();
+    const result = await runSurge("Rewrite/Youtube/youtube.init.response.js", {store, argument: '{"prewarm":false}',
+      request: item.request || {url, method: "POST", headers}, response: item.response || response});
+    assert.equal(result.done.length, 1); assert.deepEqual(Object.keys(result.done[0]), []);
+    const probe = JSON.parse(store.get("YouTubeMusic.InitProbe.v1"));
+    assert.equal(probe.stage, item.stage); assert.equal(probe.build, "20261217-1");
+    assert(!JSON.stringify(probe).includes("private-account-header"));
+    const report = await runSurge("Rewrite/Youtube/youtube.music.diagnostics.js", {store});
+    assert.equal(JSON.parse(report.logs[0]).initProbe.stage, item.stage);
+  }
+  const verifiedStore = new Map(); await captureConfig(verifiedStore, fixture().key);
+  await runSurge("Rewrite/Youtube/youtube.init.response.js", {store: verifiedStore, argument: '{"prewarm":false}',
+    request: {url, method: "POST", headers}, response, http: () => ({status: 503, body: ""})});
+  assert.equal(JSON.parse(verifiedStore.get("YouTubeMusic.InitProbe.v1")).stage, "authenticated");
+  const store = new Map();
+  await runSurge("Rewrite/Youtube/youtube.init.response.js", {store, argument: '{"prewarm":false}',
+    request: {url: url.replace("initplayback", "videoplayback"), method: "POST", headers}, response});
+  assert(!store.has("YouTubeMusic.InitProbe.v1"));
+});
 test("Music diagnostics bound retained missing-key incidents instead of recording ordinary audio requests", async () => {
   const f = fixture(), store = new Map(), now = Date.now(); await captureConfig(store, Buffer.alloc(32, 8), {now});
   for (let i = 0; i < 12; i++) await client(f.input, f.key, {store, now: now + i * 1000, settings: {prewarm: false}});
@@ -488,7 +519,7 @@ test("disabled prewarm, malformed hints and an exhausted playback deadline keep 
 test("module passes prewarm languages, tokens and the switch to the encrypted Music response handler", () => {
   const line = fs.readFileSync(path.join(path.resolve(__dirname, '..'), "YouTube.Enhance.sgmodule"), "utf8").split("\n").find((line) => line.startsWith("youtube.init_playback.response ="));
   for (const setting of ["captionLang", "captionToken", "lyricsLang", "lyricsToken", "prewarm"]) assert(line.includes(`"${setting}"`));
-  assert(line.includes("youtube.init.response.js?v=20261104-3"));
+  assert(line.includes("youtube.init.response.js?v=20261217-1"));
   const module = fs.readFileSync(path.join(path.resolve(__dirname, '..'), "YouTube.Enhance.sgmodule"), "utf8");
   assert(!/\b(?:cronexp|wake-system)=/.test(module)); assert(!module.includes("youtube.prewarm.background ="));
 });
