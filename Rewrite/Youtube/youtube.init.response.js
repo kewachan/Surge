@@ -310,7 +310,7 @@
   }
   globalThis.YouTubePrewarm = {capture, enabled: options.prewarm !== false && options.prewarm !== "false"
     && Boolean(language(options.captionLang) || (language(options.lyricsLang) && /^[a-f0-9]{64}$/i.test(String(options.lyricsToken || "").trim())))};
-  $done = (result) => {
+  function complete(result) {
     if (finished) return;
     const pending = plans.filter((plan) => !recent(plan.key, background));
     if (!background) {
@@ -394,7 +394,8 @@
         });
       } catch (_) { sourceSettled = true; cancelTimer(sourceTimer); submit(); }
     }
-  };
+  }
+  globalThis.YouTubePrewarm.complete = complete;
   if (background) {
     const queued = pendingPlans().filter(plan => !recent(plan.key, true));
     if (!queued.length) {
@@ -415,11 +416,13 @@
       url: plan.kind === "caption" ? "https://youtube-caption-translate.hmtw47cv7m.workers.dev/caption/prewarm"
         : "https://youtube-lyrics-translate.hmtw47cv7m.workers.dev/lyrics/prewarm",
       token: String(plan.kind === "caption" ? options.captionToken : options.lyricsToken).trim()})));
-    $done({});
+    complete({});
   }
 })();
 
 // END YOUTUBE PREWARM BOOTSTRAP
+// BEGIN YOUTUBE RESPONSE SCOPE
+(function($done) {
 // Build: 2026-11-01 — Music keeps Google playback on its original route.
 (function () {
   "use strict";
@@ -854,3 +857,6 @@
     finish({});
   }
 })();
+
+})(globalThis.YouTubePrewarm.complete);
+// END YOUTUBE RESPONSE SCOPE

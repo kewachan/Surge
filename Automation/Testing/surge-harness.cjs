@@ -44,6 +44,10 @@ async function run(file, options = {}) {
   if (!Object.hasOwn(options, 'argument')) delete context.$argument;
   if (Object.hasOwn(options, 'response')) context.$response = options.response;
   if (options.globals) Object.assign(context, options.globals);
+  if (options.readonlyDone) {
+    const originalDone = context.$done;
+    Object.defineProperty(context, '$done', {get: () => originalDone, set: () => { throw new TypeError('readonly $done'); }});
+  }
   vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../..', file), 'utf8'), context, {filename: file, timeout: 3000});
   const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
   await flush();

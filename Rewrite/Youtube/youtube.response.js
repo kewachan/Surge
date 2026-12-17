@@ -310,7 +310,7 @@
   }
   globalThis.YouTubePrewarm = {capture, enabled: options.prewarm !== false && options.prewarm !== "false"
     && Boolean(language(options.captionLang) || (language(options.lyricsLang) && /^[a-f0-9]{64}$/i.test(String(options.lyricsToken || "").trim())))};
-  $done = (result) => {
+  function complete(result) {
     if (finished) return;
     const pending = plans.filter((plan) => !recent(plan.key, background));
     if (!background) {
@@ -394,7 +394,8 @@
         });
       } catch (_) { sourceSettled = true; cancelTimer(sourceTimer); submit(); }
     }
-  };
+  }
+  globalThis.YouTubePrewarm.complete = complete;
   if (background) {
     const queued = pendingPlans().filter(plan => !recent(plan.key, true));
     if (!queued.length) {
@@ -415,11 +416,13 @@
       url: plan.kind === "caption" ? "https://youtube-caption-translate.hmtw47cv7m.workers.dev/caption/prewarm"
         : "https://youtube-lyrics-translate.hmtw47cv7m.workers.dev/lyrics/prewarm",
       token: String(plan.kind === "caption" ? options.captionToken : options.lyricsToken).trim()})));
-    $done({});
+    complete({});
   }
 })();
 
 // END YOUTUBE PREWARM BOOTSTRAP
+// BEGIN YOUTUBE RESPONSE SCOPE
+(function($done) {
 // Build: 2026/8/28 kewachan post-play More videos ad fix
 // Advertisement learning caches are versioned, bounded, and scoped by endpoint
 // in the generated bundle below so one response type cannot poison another.
@@ -526,3 +529,6 @@ function Cr(){return Vi()?Tr.music:Tr.video}var fc=m(h(),1);function ri(){return
 function ai(){let l=F.getJSON(fe.advertiseInfo);return l?.version!==ii?Mi():{whiteNo:Array.isArray(l.whiteNo)?l.whiteNo:[],blackNo:Array.isArray(l.blackNo)?l.blackNo:[],whiteEml:Array.isArray(l.whiteEml)?l.whiteEml:[],blackEml:Array.isArray(l.blackEml)?l.blackEml:[],dirty:!1}}
 function oi(l){if(!l.dirty)return;let{whiteNo:e,blackNo:t,whiteEml:n,blackEml:i}=l,r={version:ii,whiteNo:e,blackNo:t,whiteEml:n,blackEml:i};F.setJSON(r,fe.advertiseInfo)}var kc=m(h(),1);function si(){return F.getJSON(fe.config)??{}}function li(l){F.debug(`saveKeyConfig: ${JSON.stringify(l)}`),F.setJSON(l,fe.config)}function vi(){let l={adCache:ai(),config:si()},e=ni({url:F.request.url,bodyBytes:F.response.bodyBytes,state:l,params:ri(),platformKey:Cr()});if(e==null){F.msg("YouTube Enhance","\u811A\u672C\u9700\u8981\u66F4\u65B0","\u5916\u90E8\u8D44\u6E90 -> \u5168\u90E8\u66F4\u65B0"),F.exit();return}e.changed&&(oi(e.state.adCache),li(e.state.config)),e.action==="body"&&e.bodyBytes?F.done({bodyBytes:e.bodyBytes}):F.exit()}
 try{vi()}catch(l){let e=F.request?.url?.match(/\/youtubei\/v1\/([^?]+)/)?.[1]??"unknown",t=String(l?.message??l),n=l?.stack?`\n${String(l.stack)}`:"";console.log(`YouTube response [${e}]: ${t}${n}`),F.exit()}})();
+
+})(globalThis.YouTubePrewarm.complete);
+// END YOUTUBE RESPONSE SCOPE

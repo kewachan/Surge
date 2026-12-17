@@ -438,32 +438,48 @@ function bootstrap(options = {}) {
       setTimeout(fn, delay) { const timer = setTimeout(fn, delay); timers.add(timer); return timer; },
       clearTimeout(timer) { clearTimeout(timer); timers.delete(timer); },
       $done: (output) => { for (const timer of timers) clearTimeout(timer); backgroundOutputs.push(output); callback({}); }};
+    if (options.readonlyDone) {
+      const done = child.$done;
+      Object.defineProperty(child, "$done", {get: () => done, set: () => { throw new TypeError("readonly $done"); }});
+    }
     delete child.$argument;
     if (options.noClearTimeout) delete child.clearTimeout;
     vm.runInNewContext(body.script_text, child);
   };
+  if (options.readonlyDone) {
+    const done = context.$done;
+    Object.defineProperty(context, "$done", {get: () => done, set: () => { throw new TypeError("readonly $done"); }});
+  }
   vm.runInNewContext(source, context);
   return {store, calls, outputs, backgroundOutputs, apiCalls, logs, context};
 }
+test("foreground and background prewarm preserve read-only native $done", () => {
+  const run = bootstrap({readonlyDone: true});
+  run.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false);
+  run.context.YouTubePrewarm.complete({body: "original player"});
+  assert.equal(run.outputs.length, 1);
+  assert.equal(run.backgroundOutputs.length, 1);
+  assert.equal(run.calls.length, 1);
+});
 test("captions Off UI still prewarms the configured Enhance language; Music starts AI only with a token", async () => {
   const run = bootstrap();
   run.context.YouTubePrewarm.capture({captions: {renderer: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}}, true);
-  const output = {body: "original player"}; run.context.$done(output);
+  const output = {body: "original player"}; run.context.YouTubePrewarm.complete(output);
   assert.equal(run.calls.length, 2); assert.equal(run.outputs[0], output);
   assert(run.calls.every((call) => !JSON.stringify(call).includes("Cookie")));
   const again = bootstrap({store: run.store});
   again.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, true);
-  again.context.$done(output); assert.equal(again.calls.length, 0);
+  again.context.YouTubePrewarm.complete(output); assert.equal(again.calls.length, 0);
   const noAI = bootstrap({settings: {captionLang: "off", lyricsToken: "paste-token-here"}});
   noAI.context.YouTubePrewarm.capture({playbackTracking: {url: {baseUrl: "https://s.youtube.com/api/stats/watchtime?docid=abcdefghijk&x=1"}}}, true);
-  noAI.context.$done(output); assert.equal(noAI.calls.length, 0);
+  noAI.context.YouTubePrewarm.complete(output); assert.equal(noAI.calls.length, 0);
 });
 test("hung background submission cannot hold playback or complete the player twice", async () => {
   const run = bootstrap({hang: true});
   run.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false);
-  const started = Date.now(), output = {body: "play immediately"}; run.context.$done(output);
+  const started = Date.now(), output = {body: "play immediately"}; run.context.YouTubePrewarm.complete(output);
   assert.equal(run.outputs.length, 1); assert.equal(run.outputs[0], output); assert(Date.now() - started < 100);
-  run.context.$done({}); assert.equal(run.outputs.length, 1);
+  run.context.YouTubePrewarm.complete({}); assert.equal(run.outputs.length, 1);
 });
 
 const pendingKey = "YouTubeTranslation.PrewarmPending.v1", leaseKey = "YouTubeTranslation.PrewarmLease.v1";
@@ -471,7 +487,7 @@ const backgroundArgs = {captionLang: "off", lyricsLang: "zh-Hant", lyricsToken: 
 function queuedLyrics(options = {}) {
   const boot = bootstrap({noKick: true, settings: backgroundArgs, ...options});
   boot.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true);
-  const output = {body: "unchanged audio"}; boot.context.$done(output);
+  const output = {body: "unchanged audio"}; boot.context.YouTubePrewarm.complete(output);
   assert.equal(boot.outputs[0], output); assert.equal(boot.calls.length, 0);
   return boot;
 }
@@ -500,7 +516,7 @@ test("repeated playback packets deduplicate kicks while a new song and bounded r
   const store = new Map(); let calls = 0;
   function play(videoId) {
     const boot = bootstrap({noKick: true, store, settings: backgroundArgs});
-    boot.context.YouTubePrewarm.capture({videoId}, true); boot.context.$done({body: "audio"});
+    boot.context.YouTubePrewarm.capture({videoId}, true); boot.context.YouTubePrewarm.complete({body: "audio"});
     calls += boot.apiCalls.length;
     assert.equal(boot.outputs[0].body, "audio");
   }
@@ -516,7 +532,7 @@ test("expired failed producer attempts retry once across repeated playback packe
   const store = new Map(), kickKey = "YouTubeTranslation.PrewarmKick.v1";
   function play(videoId = "abcdefghijk") {
     const run = bootstrap({store, noKick: true, settings: backgroundArgs});
-    run.context.YouTubePrewarm.capture({videoId}, true); run.context.$done({body: "audio"});
+    run.context.YouTubePrewarm.capture({videoId}, true); run.context.YouTubePrewarm.complete({body: "audio"});
     assert.equal(run.outputs[0].body, "audio");
     assert.equal(run.calls.length, 0, "foreground playback must not submit translation requests");
     return run.apiCalls.length;
@@ -539,7 +555,7 @@ test("expired failed producer attempts retry once across repeated playback packe
 test("an idle response cannot run queued work and the module has no automatic prewarm schedule", () => {
   const boot = queuedLyrics();
   const idle = bootstrap({store: boot.store, settings: backgroundArgs});
-  idle.context.$done({body: "unrelated response"});
+  idle.context.YouTubePrewarm.complete({body: "unrelated response"});
   assert.equal(idle.apiCalls.length, 0); assert.equal(idle.calls.length, 0);
   assert.equal(idle.outputs[0].body, "unrelated response"); assert(boot.store.has(pendingKey));
   const module = fs.readFileSync(path.join(directory, "YouTube.Enhance.sgmodule"), "utf8");
@@ -550,7 +566,7 @@ test("a later playback event retries a missed kick without a timer or persistent
   const boot = queuedLyrics();
   boot.store.set("YouTubeTranslation.PrewarmKick.v1", JSON.stringify({savedAt: Date.now() - 60001}));
   const again = bootstrap({store: boot.store, settings: backgroundArgs});
-  again.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true); again.context.$done({body: "audio"});
+  again.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true); again.context.YouTubePrewarm.complete({body: "audio"});
   assert.equal(again.apiCalls.length, 1); assert.equal(again.backgroundOutputs.length, 1);
   assert.equal(again.outputs[0].body, "audio"); assert(!boot.store.has(pendingKey));
   assert([...boot.store.values()].every(value => !String(value).includes(token)), "no token or generated script is persisted");
@@ -559,7 +575,7 @@ test("self-contained generic evaluation supports an empty request stub without c
   const boot = bootstrap({noClearTimeout: true, requestStub: true, settings: {lyricsLang: "off"}});
   boot.context.$httpClient.get = (_request, callback) => callback(null, {status: 200}, xml);
   boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false);
-  boot.context.$done({body: "player"});
+  boot.context.YouTubePrewarm.complete({body: "player"});
   assert.equal(boot.outputs[0].body, "player"); assert.equal(boot.backgroundOutputs.length, 1);
   assert.equal(boot.calls.length, 1); assert.equal(JSON.parse(boot.calls[0].body).body, xml);
 });
@@ -595,7 +611,7 @@ test("an accepted background job cannot delete newly queued work and storage err
   assert.equal(JSON.parse(boot.store.get(pendingKey))[0].payload.target, "ja", "old arguments must not discard a newly selected language");
   const fail = bootstrap({noKick: true, settings: backgroundArgs});
   fail.context.$persistentStore.write = () => false;
-  fail.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true); fail.context.$done({body: "audio"});
+  fail.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true); fail.context.YouTubePrewarm.complete({body: "audio"});
   assert.equal(fail.outputs[0].body, "audio"); assert.equal(fail.apiCalls.length, 0); assert.equal(fail.calls.length, 0);
 });
 test("pending work is bounded and stale or malformed records cannot cause background requests", async () => {
@@ -603,7 +619,7 @@ test("pending work is bounded and stale or malformed records cannot cause backgr
   for (let index = 0; index < 12; index++) {
     const boot = bootstrap({noKick: true, store, settings: backgroundArgs});
     boot.context.YouTubePrewarm.capture({videoId: `abcdefghij${index.toString(16)}`}, true);
-    boot.context.$done({});
+    boot.context.YouTubePrewarm.complete({});
   }
   const pending = JSON.parse(store.get(pendingKey)); assert.equal(pending.length, 8);
   assert(pending.every(item => !Object.hasOwn(item, "token")));
@@ -633,7 +649,7 @@ test("private pwfail sources queue independently of audio and accept delayed Wor
     assert(next && browse, "fixture must include the phone's public source requests");
     const boot = bootstrap({noKick: true, settings: backgroundArgs});
     boot.context.YouTubePrewarm.capture({videoId: payload.videoId}, true);
-    boot.context.$done({body: "audio"});
+    boot.context.YouTubePrewarm.complete({body: "audio"});
     assert.equal(boot.outputs[0].body, "audio"); assert.equal(boot.calls.length, 0);
     const result = await runBackground(boot.store, {http: (_method, req) => {
       if (req.url.includes("workers.dev")) {
@@ -661,14 +677,14 @@ test("a fast local subtitle prefetch uploads only XML and never the YouTube acco
     assert(request.url.includes("fmt=srv3")); callback(null, {status: 200}, xml);
   };
   run.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false);
-  run.context.$done({});
+  run.context.YouTubePrewarm.complete({});
   assert.equal(JSON.parse(run.calls[0].body).body, xml);
   assert(!JSON.stringify(run.calls).includes("account-secret-must-not-leave"));
 });
 test("prewarm can be disabled and native target-language tracks need no translation", async () => {
   for (const settings of [{prewarm: false}, {captionLang: "en", lyricsLang: "off"}, {captionLang: "off", lyricsLang: "off"}]) {
     const run = bootstrap({settings}); run.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false);
-    run.context.$done({}); assert.equal(run.calls.length, 0);
+    run.context.YouTubePrewarm.complete({}); assert.equal(run.calls.length, 0);
   }
 });
 
@@ -726,7 +742,7 @@ function captionClient(store, handler) {
 }
 test("a completed document is returned directly; its lookup never postpones the normal immediate-CC job", async () => {
   await ready;
-  const boot = bootstrap(); boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.$done({});
+  const boot = bootstrap(); boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.YouTubePrewarm.complete({});
   const translated = shared.renderCaptions(xml, shared.parseCaptions(xml), ["快取譯文"]);
   const run = captionClient(boot.store, (method, request, callback) => {
     if (request.url.includes("/prewarm/")) {
@@ -741,7 +757,7 @@ test("a completed document is returned directly; its lookup never postpones the 
   assert.equal(run.calls.filter((call) => !call.request.url.includes("workers.dev")).length, 0);
 });
 test("a changed-source/unfinished prewarm retains the original Google queue path and response budget", async () => {
-  const boot = bootstrap(); boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.$done({});
+  const boot = bootstrap(); boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.YouTubePrewarm.complete({});
   const started = Date.now();
   const run = captionClient(boot.store, (method, request, callback) => {
     if (request.url.includes("/prewarm/")) callback(null, {status: 200}, JSON.stringify({status: "source-mismatch"}));
@@ -804,7 +820,7 @@ test("a lost prewarm acknowledgement retains the exact content-addressed caption
     const run = bootstrap({fail: true, settings: {lyricsLang: "off", debug: true}});
     if (body) run.context.$httpClient.get = (_, callback) => callback(null, {status: 200}, body);
     run.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false);
-    run.context.$done({});
+    run.context.YouTubePrewarm.complete({});
     const record = [...run.store].find(([key]) => key.startsWith("YouTubeCaption.Prewarm."));
     const saved = JSON.parse(record[1]);
     const payload = JSON.parse(run.calls[0].body);
@@ -820,7 +836,7 @@ test("a lost prewarm acknowledgement retains the exact content-addressed caption
 test("a mature unacknowledged caption prewarm returns full XML with one lookup and no resubmission", async () => {
   await ready;
   const boot = bootstrap({fail: true, settings: {lyricsLang: "off"}});
-  boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.$done({});
+  boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.YouTubePrewarm.complete({});
   for (const [key, value] of boot.store) if (key.startsWith("YouTubeCaption.Prewarm.")) {
     boot.store.set(key, JSON.stringify({...JSON.parse(value), savedAt: Date.now() - 20000}));
   }
@@ -834,14 +850,14 @@ test("a mature unacknowledged caption prewarm returns full XML with one lookup a
   let sourceReads = 0;
   const again = bootstrap({fail: true, store: boot.store, settings: {lyricsLang: "off"}});
   again.context.$httpClient.get = (_, callback) => { sourceReads++; callback(null, {status: 200}, xml); };
-  again.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); again.context.$done({});
+  again.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); again.context.YouTubePrewarm.complete({});
   assert.equal(sourceReads, 0, "verified Worker source retrieval should skip the next speculative phone download");
   assert.equal(JSON.parse(again.calls[0].body).body, undefined);
 });
 
 test("a stalled mature lookup is bounded and keeps immediate fallback available", async () => {
   const boot = bootstrap({fail: true, settings: {lyricsLang: "off"}});
-  boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.$done({});
+  boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.YouTubePrewarm.complete({});
   for (const [key, value] of boot.store) if (key.startsWith("YouTubeCaption.Prewarm."))
     boot.store.set(key, JSON.stringify({...JSON.parse(value), savedAt: Date.now() - 20000}));
   const start = Date.now();
@@ -856,7 +872,7 @@ test("a stalled mature lookup is bounded and keeps immediate fallback available"
 
 test("a local source-routing preference write failure cannot discard completed captions", async () => {
   const boot = bootstrap({fail: true, settings: {lyricsLang: "off"}});
-  boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.$done({});
+  boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.YouTubePrewarm.complete({});
   for (const [key, value] of boot.store) if (key.startsWith("YouTubeCaption.Prewarm."))
     boot.store.set(key, JSON.stringify({...JSON.parse(value), savedAt: Date.now() - 20000}));
   const originalSet = boot.store.set.bind(boot.store);
@@ -872,7 +888,7 @@ test("a local source-routing preference write failure cannot discard completed c
 
 test("Worker origin failures restore phone prefetch", async () => {
   const boot = bootstrap({fail: true, settings: {lyricsLang: "off"}});
-  boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.$done({});
+  boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.YouTubePrewarm.complete({});
   for (const [key, value] of boot.store) if (key.startsWith("YouTubeCaption.Prewarm."))
     boot.store.set(key, JSON.stringify({...JSON.parse(value), savedAt: Date.now() - 20000}));
   const routeKey = `YouTubeCaption.SourceRoute.v1.${shared.fingerprint(JSON.stringify(["", "", "asr"]))}`;
@@ -886,13 +902,13 @@ test("Worker origin failures restore phone prefetch", async () => {
   let sourceReads = 0;
   const again = bootstrap({fail: true, store: boot.store, settings: {lyricsLang: "off"}});
   again.context.$httpClient.get = (_, callback) => { sourceReads++; callback(null, {status: 200}, xml); };
-  again.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); again.context.$done({});
+  again.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); again.context.YouTubePrewarm.complete({});
   assert.equal(sourceReads, 1);
 });
 
 test("mature prewarm lookup rejects a completed document with a different source fingerprint", async () => {
   const boot = bootstrap({fail: true, settings: {lyricsLang: "off"}});
-  boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.$done({});
+  boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.YouTubePrewarm.complete({});
   for (const [key, value] of boot.store) if (key.startsWith("YouTubeCaption.Prewarm."))
     boot.store.set(key, JSON.stringify({...JSON.parse(value), savedAt: Date.now() - 20000}));
   const run = captionClient(boot.store, (method, request, callback) => {
@@ -995,7 +1011,7 @@ test("phone lyric-source prefetch supplies public lines without account headers 
       callback(null, {status: 200}, JSON.stringify(document));
     } else callback("HTTP request timeout");
   };
-  run.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true); run.context.$done({body: "play"});
+  run.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true); run.context.YouTubePrewarm.complete({body: "play"});
   assert.equal(calls.length, 3);
   assert.deepEqual(JSON.parse(calls[2].body).sourceLines, ["First verse", "Second verse"]);
   assert(run.logs.includes("YouTube lyrics prewarm: source: device"));
@@ -1015,7 +1031,7 @@ test("slow or malformed public lyric sources retain URL-only background work wit
           : {musicDescriptionShelfRenderer: {description: {simpleText: "x".repeat(501)}}}));
       } else { submissions.push(request); callback(null, {status: 202}, JSON.stringify({jobId: "b".repeat(64)})); }
     };
-    const start = Date.now(); run.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true); run.context.$done({});
+    const start = Date.now(); run.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true); run.context.YouTubePrewarm.complete({});
     if (mode === "hung") await new Promise((resolve) => setTimeout(resolve, 900));
     assert.equal(submissions.length, 1, mode); assert.equal(JSON.parse(submissions[0].body).sourceLines, undefined);
     assert.equal(run.outputs.length, 1); assert(Date.now() - start < 1000);
@@ -1107,7 +1123,7 @@ test("completed caption documents cache by job and original fingerprint; cache f
 
 test("an already-warm caption taking 1.8 seconds returns directly inside the unchanged response budget", async () => {
   const boot = bootstrap({fail: true, settings: {lyricsLang: "off"}});
-  boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.$done({});
+  boot.context.YouTubePrewarm.capture({captions: {captionTracks: [{baseUrl: sourceUrl, languageCode: "en"}]}}, false); boot.context.YouTubePrewarm.complete({});
   for (const [key, value] of boot.store) if (key.startsWith("YouTubeCaption.Prewarm."))
     boot.store.set(key, JSON.stringify({...JSON.parse(value), savedAt: Date.now() - 20000}));
   const result = shared.renderCaptions(xml, shared.parseCaptions(xml), ["手機速度仍能命中"]), start = Date.now();
@@ -1126,7 +1142,7 @@ test("a 780ms device source fits the existing playback deadline instead of losin
     else if (request.url.includes("/browse?")) setTimeout(() => callback(null, {status: 200}, '{"musicDescriptionShelfRenderer":{"description":{"simpleText":"Device verse"}}}'), 350);
     else { submissions.push(JSON.parse(request.body)); callback(null, {status: 202}, JSON.stringify({jobId: "b".repeat(64)})); }
   };
-  const start = Date.now(); run.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true); run.context.$done({});
+  const start = Date.now(); run.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true); run.context.YouTubePrewarm.complete({});
   await new Promise((resolve) => setTimeout(resolve, 900));
   assert.deepEqual(submissions[0].sourceLines, ["Device verse"]); assert.equal(submissions[0].browseId, "MPLYslow");
   assert.equal(run.outputs.length, 1); assert(Date.now() - start < 1050);
@@ -1139,7 +1155,7 @@ test("a stalled device browse preserves its validated MPLY hint for background r
     else if (request.url.includes("/browse?")) late = callback;
     else { submissions.push(JSON.parse(request.body)); callback(null, {status: 202}, JSON.stringify({jobId: "b".repeat(64)})); }
   };
-  run.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true); run.context.$done({});
+  run.context.YouTubePrewarm.capture({videoId: "abcdefghijk"}, true); run.context.YouTubePrewarm.complete({});
   await new Promise((resolve) => setTimeout(resolve, 900));
   assert.equal(submissions.length, 1); assert.equal(submissions[0].sourceLines, undefined); assert.equal(submissions[0].browseId, "MPLYfallback");
   late(null, {status: 200}, '{"musicDescriptionShelfRenderer":{"description":{"simpleText":"Too late"}}}');
@@ -1181,7 +1197,7 @@ test("private Pw3 lost-browse replay still submits the known lyric endpoint with
     else if (request.url.includes("/browse?")) return;
     else { submitted.push(JSON.parse(request.body)); callback("HTTP request timeout"); }
   };
-  run.context.YouTubePrewarm.capture({videoId}, true); run.context.$done({});
+  run.context.YouTubePrewarm.capture({videoId}, true); run.context.YouTubePrewarm.complete({});
   await new Promise((resolve) => setTimeout(resolve, 900));
   assert.equal(submitted.length, 1); assert.equal(submitted[0].browseId, browseId); assert.equal(submitted[0].videoId, videoId);
   assert.equal(run.outputs.length, 1);

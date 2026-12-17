@@ -57,7 +57,7 @@ function cacheApi(kind, options = {}) {
     assert(text.includes(marker));
     text = text.replace(marker, '  globalThis.client={writeCache,readCache,clearLegacyCaches};return;\n' + marker);
   } else {
-    const marker = '  $done = (result) => {';
+    const marker = '  function complete(result) {';
     assert(text.includes(marker));
     text = text.replace(marker, '  globalThis.client={remember};return;\n' + marker);
   }
