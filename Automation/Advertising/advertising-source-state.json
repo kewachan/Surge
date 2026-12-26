@@ -61,6 +61,8 @@
     "*.uve.weibo.com",
     "*.v2ex.com",
     "*.weathercn.com",
+    "*.weibo.cn",
+    "*.weibo.com",
     "*.weilai555.com",
     "*.xbwpys.com",
     "*.xiangjiaoapps.com",
@@ -1310,6 +1312,7 @@
     "webchatapp.fcbox.com",
     "wechat-api.i-xiaoma.com.cn",
     "wechat.tf.cn",
+    "weibo.com",
     "weibointl.api.weibo.cn",
     "weixin110.qq.com",
     "wemallh5.usmile.com",
@@ -1377,6 +1380,7 @@
     "wxapp.bestwehotel.com",
     "wxproj.seeyouyima.com",
     "wxs-weixin.sd.zhumanggroup.com",
+    "x.com",
     "x.seeyouyima.com",
     "xapi.xinmanhua.net",
     "xcx.xianbaow.com",
@@ -1441,10 +1445,10 @@
       "urlRewriteCount": 5
     },
     {
-      "mitmHostCount": 967,
+      "mitmHostCount": 971,
       "role": "source",
       "url": "https://raw.githubusercontent.com/fmz200/wool_scripts/main/Surge/module/blockAds.module",
-      "urlRewriteCount": 516
+      "urlRewriteCount": 518
     },
     {
       "mitmHostCount": 10,
@@ -2205,6 +2209,7 @@
     "^https:\\/\\/acs\\.m\\.goofish\\.com\\/gw\\/mtop\\.taobao\\.idle\\.playboy\\.recommend\\/1\\.0 - reject",
     "^https:\\/\\/ad\\.line-scdn\\.net\\/0h - reject",
     "^https:\\/\\/api-access\\.pangolin-sdk-toutiao\\d?\\.com\\/api\\/ad\\/ - reject",
+    "^https:\\/\\/api\\.weibo\\.cn\\/2\\/logservice\\/service\\? - reject",
     "^https:\\/\\/api\\.zhihu\\.com\\/ab\\/api\\/v1\\/products\\/zhihu\\/platforms\\/ios\\/config - reject",
     "^https:\\/\\/api\\.zhihu\\.com\\/unlimited\\/go\\/my_card - reject",
     "^https:\\/\\/app\\.flymodem\\.com\\.cn\\/Appapi\\/Public\\/welecome - reject",
@@ -2818,6 +2823,7 @@
     "^https?:\\/\\/saad\\.ms\\.zhangyue\\.net\\/ad - reject",
     "^https?:\\/\\/sdk1xyajs\\.data\\.kuiniuca\\.com - reject",
     "^https?:\\/\\/sdkapp\\.uve\\.weibo\\.com\\/interface\\/sdk\\/(actionad|sdkad)\\.php - reject",
+    "^https?:\\/\\/sdkapp\\.uve\\.weibo\\.com\\/interface\\/sdk\\/(get-lbs-cell-info\\.php|sdkconfig\\.php) - reject",
     "^https?:\\/\\/service\\.4gtv\\.tv\\/4gtv\\/Data\\/(GetAD|ADLog) - reject",
     "^https?:\\/\\/service\\.busi\\.inke\\.cn\\/api\\/flash\\/screen - reject",
     "^https?:\\/\\/service\\.iciba\\.com\\/popo\\/open\\/screens\\/v\\d\\?adjson - reject",
